@@ -9,6 +9,13 @@ export const alertStateSchema = z.enum([
   'silenced',
 ]);
 export const alertActionSchema = z.enum(['acknowledge', 'resolve', 'silence']);
+export const notificationChannelSchema = z.enum(['in_app', 'email']);
+export const notificationEventSchema = z.enum([
+  'open',
+  'acknowledged',
+  'resolved',
+  'silenced',
+]);
 export const listAlertsQuerySchema = z
   .object({
     state: alertStateSchema.optional(),
@@ -42,10 +49,41 @@ export const createAlertRuleSchema = z.union([
   }),
 ]);
 
+export const updateAlertRuleSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200).optional(),
+    enabled: z.boolean().optional(),
+    cooldownSeconds: z.number().int().min(0).max(86_400).optional(),
+    severity: alertSeveritySchema.optional(),
+    operator: alertRuleOperatorSchema.optional(),
+    threshold: z.number().finite().optional(),
+    durationSeconds: z.number().int().min(0).max(86_400).optional(),
+    hysteresis: z.number().finite().min(0).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'At least one alert rule setting is required.',
+  });
+
+export const updateNotificationPreferenceSchema = z
+  .object({
+    channel: notificationChannelSchema,
+    event: notificationEventSchema,
+    severity: alertSeveritySchema,
+    enabled: z.boolean(),
+  })
+  .strict();
+
 export type CreateAlertRule = z.infer<typeof createAlertRuleSchema>;
+export type UpdateAlertRule = z.infer<typeof updateAlertRuleSchema>;
 export type AlertRuleOperator = z.infer<typeof alertRuleOperatorSchema>;
 export type AlertSeverity = z.infer<typeof alertSeveritySchema>;
 export type AlertState = z.infer<typeof alertStateSchema>;
 export type AlertAction = z.infer<typeof alertActionSchema>;
+export type NotificationChannel = z.infer<typeof notificationChannelSchema>;
+export type NotificationEvent = z.infer<typeof notificationEventSchema>;
 export type ListAlertsQuery = z.infer<typeof listAlertsQuerySchema>;
 export type ListNotificationsQuery = z.infer<typeof listNotificationsQuerySchema>;
+export type UpdateNotificationPreference = z.infer<
+  typeof updateNotificationPreferenceSchema
+>;

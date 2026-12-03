@@ -12,6 +12,8 @@ import {
   type AlertState,
   type CreateAlertRule,
   type ListAlertsQuery,
+  type UpdateAlertRule,
+  type UpdateNotificationPreference,
 } from '@smart-house/contracts';
 import { Pool } from 'pg';
 import { readEnvironment } from '../config/environment';
@@ -57,6 +59,13 @@ export type InboxNotification = {
   data: Record<string, unknown>;
   readAt: string | null;
   createdAt: string;
+};
+
+export type NotificationPreference = {
+  channel: 'in_app' | 'email';
+  event: 'open' | 'acknowledged' | 'resolved' | 'silenced';
+  severity: AlertSeverity;
+  enabled: boolean;
 };
 
 const alertStatusTopic = 'alert.status';
@@ -178,6 +187,109 @@ export class AlertsService implements OnModuleDestroy {
     return result.rows;
   }
 
+  async updateRule(
+    identity: Identity,
+    organizationId: string,
+    ruleId: string,
+    input: UpdateAlertRule,
+  ): Promise<AlertRule> {
+    const membership = await this.organizations.requireMembership(
+      identity,
+      organizationId,
+    );
+    if (!['owner', 'admin'].includes(membership.role)) {
+      throw new ForbiddenException(
+        'Only owners and admins can update alert rules.',
+      );
+    }
+
+    const thresholdSettingsRequested =
+      input.operator !== undefined ||
+      input.threshold !== undefined ||
+      input.durationSeconds !== undefined ||
+      input.hysteresis !== undefined;
+    const result = await this.database.query<AlertRule>(
+      `WITH current AS (
+         SELECT id, name, rule_type AS type, device_id AS "deviceId", metric, operator,
+                threshold, duration_seconds AS "durationSeconds", hysteresis,
+                cooldown_seconds AS "cooldownSeconds", severity, enabled,
+                created_at AS "createdAt"
+         FROM alert_rules
+         WHERE id = $2 AND organization_id = $1
+         FOR UPDATE
+       ), allowed AS (
+         SELECT * FROM current
+         WHERE type = 'threshold' OR NOT $10::boolean
+       ), updated AS (
+         UPDATE alert_rules r
+         SET name = COALESCE($3, r.name),
+             operator = COALESCE($4, r.operator),
+             threshold = COALESCE($5, r.threshold),
+             duration_seconds = COALESCE($6, r.duration_seconds),
+             hysteresis = COALESCE($7, r.hysteresis),
+             cooldown_seconds = COALESCE($8, r.cooldown_seconds),
+             severity = COALESCE($9, r.severity),
+             enabled = COALESCE($11, r.enabled)
+         FROM allowed c
+         WHERE r.id = c.id
+         RETURNING r.id, r.name, r.rule_type AS type, r.device_id AS "deviceId", r.metric,
+                   r.operator, r.threshold, r.duration_seconds AS "durationSeconds",
+                   r.hysteresis, r.cooldown_seconds AS "cooldownSeconds", r.severity,
+                   r.enabled, r.created_at AS "createdAt"
+       ), actor AS (
+         SELECT id FROM users WHERE subject = $12
+       ), audit AS (
+         INSERT INTO audit_events
+           (organization_id, actor_id, action, resource_type, resource_id, result, correlation_id, metadata)
+         SELECT $1, actor.id, 'alert_rule.update', 'alert_rule', u.id::text, 'allowed', $13::uuid,
+                jsonb_build_object('before', jsonb_build_object(
+                  'name', c.name, 'operator', c.operator, 'threshold', c.threshold,
+                  'durationSeconds', c."durationSeconds", 'hysteresis', c.hysteresis,
+                  'cooldownSeconds', c."cooldownSeconds", 'severity', c.severity,
+                  'enabled', c.enabled), 'after', jsonb_build_object(
+                  'name', u.name, 'operator', u.operator, 'threshold', u.threshold,
+                  'durationSeconds', u."durationSeconds", 'hysteresis', u.hysteresis,
+                  'cooldownSeconds', u."cooldownSeconds", 'severity', u.severity,
+                  'enabled', u.enabled))
+         FROM updated u JOIN current c ON c.id = u.id CROSS JOIN actor
+       )
+       SELECT * FROM updated`,
+      [
+        organizationId,
+        ruleId,
+        input.name ?? null,
+        input.operator ?? null,
+        input.threshold ?? null,
+        input.durationSeconds ?? null,
+        input.hysteresis ?? null,
+        input.cooldownSeconds ?? null,
+        input.severity ?? null,
+        thresholdSettingsRequested,
+        input.enabled ?? null,
+        identity.subject,
+        crypto.randomUUID(),
+      ],
+    );
+    if (result.rows[0]) return result.rows[0];
+
+    const existing = await this.database.query<{ type: AlertRule['type'] }>(
+      `SELECT rule_type AS type FROM alert_rules
+       WHERE id = $1 AND organization_id = $2`,
+      [ruleId, organizationId],
+    );
+    if (!existing.rows[0])
+      throw new NotFoundException('Alert rule was not found.');
+    if (
+      existing.rows[0].type === 'device_offline' &&
+      thresholdSettingsRequested
+    ) {
+      throw new BadRequestException(
+        'Offline alert rules do not support threshold settings.',
+      );
+    }
+    throw new BadRequestException('Alert rule could not be updated.');
+  }
+
   async listAlerts(
     identity: Identity,
     organizationId: string,
@@ -217,15 +329,21 @@ export class AlertsService implements OnModuleDestroy {
     const eventId = crypto.randomUUID();
     const target = actionStates[action];
     const result = await this.database.query<Alert>(
-      `WITH updated AS (
-         UPDATE alerts
-         SET state = $4,
-             resolved_at = CASE WHEN $4 = 'resolved' THEN now() ELSE resolved_at END
-         WHERE id = $2 AND organization_id = $1 AND state = ANY($5::text[])
-         RETURNING id, rule_id AS "ruleId", device_id AS "deviceId", metric,
-                   observed_value AS "observedValue", observed_at AS "observedAt",
-                   message, severity, state, opened_at AS "openedAt",
-                   resolved_at AS "resolvedAt", ($5::text[])[1] AS "fromState"
+      `WITH candidate AS (
+          SELECT id, state AS "fromState"
+          FROM alerts
+          WHERE id = $2 AND organization_id = $1 AND state = ANY($5::text[])
+          FOR UPDATE
+        ), updated AS (
+          UPDATE alerts a
+          SET state = $4,
+              resolved_at = CASE WHEN $4 = 'resolved' THEN now() ELSE resolved_at END
+          FROM candidate c
+          WHERE a.id = c.id
+          RETURNING a.id, a.rule_id AS "ruleId", a.device_id AS "deviceId", a.metric,
+                    a.observed_value AS "observedValue", a.observed_at AS "observedAt",
+                    a.message, a.severity, a.state, a.opened_at AS "openedAt",
+                    a.resolved_at AS "resolvedAt", c."fromState"
        ), actor AS (
          SELECT id FROM users WHERE subject = $3
        ), transition AS (
@@ -327,6 +445,71 @@ export class AlertsService implements OnModuleDestroy {
     );
     if (!result.rows[0])
       throw new NotFoundException('Notification was not found.');
+    return result.rows[0];
+  }
+
+  async listNotificationPreferences(
+    identity: Identity,
+    organizationId: string,
+  ): Promise<NotificationPreference[]> {
+    await this.organizations.requireMembership(identity, organizationId);
+    const result = await this.database.query<NotificationPreference>(
+      `SELECT p.channel, p.event, p.severity, p.enabled
+       FROM notification_preferences p JOIN users u ON u.id = p.user_id
+       WHERE p.organization_id = $1 AND u.subject = $2
+       ORDER BY p.channel, p.event, p.severity`,
+      [organizationId, identity.subject],
+    );
+    return result.rows;
+  }
+
+  async updateNotificationPreference(
+    identity: Identity,
+    organizationId: string,
+    input: UpdateNotificationPreference,
+  ): Promise<NotificationPreference> {
+    await this.organizations.requireMembership(identity, organizationId);
+    const result = await this.database.query<NotificationPreference>(
+      `WITH actor AS (
+         SELECT id FROM users WHERE subject = $2
+       ), current AS (
+         SELECT p.enabled FROM notification_preferences p CROSS JOIN actor
+         WHERE p.organization_id = $1 AND p.user_id = actor.id
+           AND p.channel = $3 AND p.event = $4 AND p.severity = $5
+         FOR UPDATE
+       ), updated AS (
+         INSERT INTO notification_preferences
+           (organization_id, user_id, channel, event, severity, enabled)
+         SELECT $1, actor.id, $3, $4, $5, $6 FROM actor
+         ON CONFLICT (organization_id, user_id, channel, event, severity)
+         DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now()
+         RETURNING channel, event, severity, enabled
+       ), audit AS (
+         INSERT INTO audit_events
+           (organization_id, actor_id, action, resource_type, resource_id, result, correlation_id, metadata)
+         SELECT $1, actor.id, 'notification_preference.update',
+                'notification_preference',
+                updated.channel || ':' || updated.event || ':' || updated.severity,
+                'allowed', $7::uuid,
+                jsonb_build_object('beforeEnabled', current.enabled, 'afterEnabled', updated.enabled)
+         FROM updated CROSS JOIN actor LEFT JOIN current ON true
+       )
+       SELECT channel, event, severity, enabled FROM updated`,
+      [
+        organizationId,
+        identity.subject,
+        input.channel,
+        input.event,
+        input.severity,
+        input.enabled,
+        crypto.randomUUID(),
+      ],
+    );
+    if (!result.rows[0]) {
+      throw new NotFoundException(
+        'Notification preference could not be updated.',
+      );
+    }
     return result.rows[0];
   }
 }

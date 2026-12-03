@@ -1,7 +1,13 @@
 import { cookies } from "next/headers";
 import { AlertsClient } from "./alerts-client";
 import { accessTokenCookie } from "@/lib/auth";
-import { getAlerts, getNotificationInbox, getOrganizations } from "@/lib/api";
+import {
+  getAlertRules,
+  getAlerts,
+  getNotificationInbox,
+  getNotificationPreferences,
+  getOrganizations,
+} from "@/lib/api";
 import { getApiUrl } from "@/lib/config";
 import { redirectExpiredSession } from "@/lib/session";
 
@@ -10,11 +16,13 @@ async function loadAlerts(accessToken: string) {
     const organizations = await getOrganizations(accessToken);
     return await Promise.all(
       organizations.map(async (organization) => {
-        const [alerts, inbox] = await Promise.all([
+        const [alerts, inbox, rules, preferences] = await Promise.all([
           getAlerts(accessToken, organization.id),
           getNotificationInbox(accessToken, organization.id),
+          getAlertRules(accessToken, organization.id),
+          getNotificationPreferences(accessToken, organization.id),
         ]);
-        return { organization, alerts, inbox };
+        return { organization, alerts, inbox, rules, preferences };
       }),
     );
   } catch (error) {

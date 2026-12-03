@@ -10,7 +10,12 @@ import {
   relayCommandSchema,
   telemetrySchema,
 } from '../src/mqtt';
-import { createAlertRuleSchema, listNotificationsQuerySchema } from '../src/alerts';
+import {
+  createAlertRuleSchema,
+  listNotificationsQuerySchema,
+  updateAlertRuleSchema,
+  updateNotificationPreferenceSchema,
+} from '../src/alerts';
 
 const examples = '../../contracts/examples/telemetry/v1';
 const readExample = (name: string) =>
@@ -139,8 +144,45 @@ test('accepts only finite threshold alert rule inputs', () => {
   );
 });
 
+test('requires at least one bounded alert rule calibration setting', () => {
+  assert.deepEqual(
+    updateAlertRuleSchema.parse({ threshold: 31, enabled: false }),
+    { threshold: 31, enabled: false },
+  );
+  assert.equal(updateAlertRuleSchema.safeParse({}).success, false);
+  assert.equal(
+    updateAlertRuleSchema.safeParse({ cooldownSeconds: -1 }).success,
+    false,
+  );
+  assert.equal(
+    updateAlertRuleSchema.safeParse({ threshold: Infinity }).success,
+    false,
+  );
+});
+
 test('accepts only explicit notification inbox filters', () => {
   assert.equal(listNotificationsQuerySchema.safeParse({ unreadOnly: 'true' }).success, true);
   assert.equal(listNotificationsQuerySchema.safeParse({ unreadOnly: 'yes' }).success, false);
   assert.equal(listNotificationsQuerySchema.safeParse({ unexpected: 'true' }).success, false);
+});
+
+test('requires a complete, bounded notification preference', () => {
+  assert.equal(
+    updateNotificationPreferenceSchema.safeParse({
+      channel: 'email',
+      event: 'resolved',
+      severity: 'medium',
+      enabled: true,
+    }).success,
+    true,
+  );
+  assert.equal(
+    updateNotificationPreferenceSchema.safeParse({
+      channel: 'sms',
+      event: 'resolved',
+      severity: 'medium',
+      enabled: true,
+    }).success,
+    false,
+  );
 });

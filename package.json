@@ -18,6 +18,7 @@
     "check:contracts": "node scripts/check-contracts.mjs",
     "check:supply-chain": "node scripts/check-supply-chain.mjs",
     "simulator": "pnpm --dir simulador start",
+    "simulator:pilot": "SIMULATED_FLEET_SIZE=20 PUBLISH_INTERVAL_MS=30000 pnpm simulator",
     "mqtt:certs": "bash infra/local/generate-mqtt-certs.sh",
     "simulator:broker:up": "docker compose -f infra/local/docker-compose.yml up -d --wait mqtt",
     "simulator:broker:down": "docker compose -f infra/local/docker-compose.yml stop mqtt",

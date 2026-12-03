@@ -6,13 +6,19 @@ import type { AlertsService } from './alerts.service';
 describe('AlertsController', () => {
   const createRule = jest.fn();
   const listRules = jest.fn();
+  const updateRule = jest.fn();
   const listAlerts = jest.fn();
   const transitionAlert = jest.fn();
+  const listNotificationPreferences = jest.fn();
+  const updateNotificationPreference = jest.fn();
   const alerts = {
     createRule,
     listRules,
+    updateRule,
     listAlerts,
     transitionAlert,
+    listNotificationPreferences,
+    updateNotificationPreference,
   } as unknown as AlertsService;
   const controller = new AlertsController(alerts);
   const request = {
@@ -69,6 +75,24 @@ describe('AlertsController', () => {
     );
   });
 
+  it('validates and forwards alert rule calibration updates', () => {
+    void controller.updateRule(request, 'organization-1', 'rule-1', {
+      threshold: 31,
+      durationSeconds: 120,
+      enabled: false,
+    });
+
+    expect(updateRule).toHaveBeenCalledWith(
+      request.identity,
+      'organization-1',
+      'rule-1',
+      { threshold: 31, durationSeconds: 120, enabled: false },
+    );
+    expect(() =>
+      controller.updateRule(request, 'organization-1', 'rule-1', {}),
+    ).toThrow(BadRequestException);
+  });
+
   it('validates and forwards lifecycle actions', () => {
     void controller.transitionAlert(
       request,
@@ -89,6 +113,37 @@ describe('AlertsController', () => {
         'alert-1',
         'delete',
       ),
+    ).toThrow(BadRequestException);
+  });
+
+  it('validates and forwards a member notification preference', () => {
+    void controller.listNotificationPreferences(request, 'organization-1');
+    void controller.updateNotificationPreference(request, 'organization-1', {
+      channel: 'email',
+      event: 'resolved',
+      severity: 'medium',
+      enabled: true,
+    });
+
+    expect(listNotificationPreferences).toHaveBeenCalledWith(
+      request.identity,
+      'organization-1',
+    );
+    expect(updateNotificationPreference).toHaveBeenCalledWith(
+      request.identity,
+      'organization-1',
+      {
+        channel: 'email',
+        event: 'resolved',
+        severity: 'medium',
+        enabled: true,
+      },
+    );
+    expect(() =>
+      controller.updateNotificationPreference(request, 'organization-1', {
+        channel: 'email',
+        enabled: true,
+      }),
     ).toThrow(BadRequestException);
   });
 });

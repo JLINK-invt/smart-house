@@ -118,6 +118,34 @@ export type Alert = {
   resolvedAt: string | null;
 };
 export type AlertFilters = Pick<Partial<Alert>, "state" | "severity">;
+export type AlertRule = {
+  id: string;
+  name: string;
+  type: "threshold" | "device_offline";
+  deviceId: string;
+  metric: string;
+  operator: "gt" | "gte" | "lt" | "lte";
+  threshold: number;
+  durationSeconds: number;
+  hysteresis: number;
+  cooldownSeconds: number;
+  severity: Alert["severity"];
+  enabled: boolean;
+  createdAt: string;
+};
+export type AlertRuleUpdate = Partial<
+  Pick<
+    AlertRule,
+    | "name"
+    | "enabled"
+    | "operator"
+    | "threshold"
+    | "durationSeconds"
+    | "hysteresis"
+    | "cooldownSeconds"
+    | "severity"
+  >
+>;
 export type InboxNotification = {
   id: string;
   alertId: string;
@@ -128,7 +156,16 @@ export type InboxNotification = {
   readAt: string | null;
   createdAt: string;
 };
-export type NotificationInbox = { items: InboxNotification[]; unreadCount: number };
+export type NotificationInbox = {
+  items: InboxNotification[];
+  unreadCount: number;
+};
+export type NotificationPreference = {
+  channel: "in_app" | "email";
+  event: "open" | "acknowledged" | "resolved" | "silenced";
+  severity: Alert["severity"];
+  enabled: boolean;
+};
 
 export class UnauthorizedApiError extends Error {
   constructor() {
@@ -166,10 +203,13 @@ export async function getNotificationInbox(
   organizationId: string,
 ): Promise<NotificationInbox> {
   const response = await authorizedFetch(
-    `/api/organizations/${organizationId}/notifications`, accessToken,
+    `/api/organizations/${organizationId}/notifications`,
+    accessToken,
   );
   throwIfUnauthorized(response);
-  return response.ok ? (await response.json()) as NotificationInbox : { items: [], unreadCount: 0 };
+  return response.ok
+    ? ((await response.json()) as NotificationInbox)
+    : { items: [], unreadCount: 0 };
 }
 
 export async function markNotificationRead(
@@ -179,11 +219,44 @@ export async function markNotificationRead(
 ): Promise<InboxNotification> {
   const response = await authorizedFetch(
     `/api/organizations/${organizationId}/notifications/${notificationId}/read`,
-    accessToken, { method: "POST" },
+    accessToken,
+    { method: "POST" },
   );
   throwIfUnauthorized(response);
   if (!response.ok) throw new Error("Unable to mark notification read.");
   return (await response.json()) as InboxNotification;
+}
+
+export async function getNotificationPreferences(
+  accessToken: string,
+  organizationId: string,
+): Promise<NotificationPreference[]> {
+  const response = await authorizedFetch(
+    `/api/organizations/${organizationId}/notifications/preferences`,
+    accessToken,
+  );
+  throwIfUnauthorized(response);
+  return response.ok ? ((await response.json()) as NotificationPreference[]) : [];
+}
+
+export async function updateNotificationPreference(
+  accessToken: string,
+  organizationId: string,
+  preference: NotificationPreference,
+): Promise<NotificationPreference> {
+  const response = await authorizedFetch(
+    `/api/organizations/${organizationId}/notifications/preferences`,
+    accessToken,
+    {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(preference),
+    },
+  );
+  throwIfUnauthorized(response);
+  if (!response.ok)
+    throw new Error(`Notification preference update failed (${response.status}).`);
+  return (await response.json()) as NotificationPreference;
 }
 
 export async function getOrganizationMembers(
@@ -322,8 +395,44 @@ export async function getAlerts(
     accessToken,
   );
   throwIfUnauthorized(response);
-  if (!response.ok) throw new Error(`Alerts request failed (${response.status}).`);
+  if (!response.ok)
+    throw new Error(`Alerts request failed (${response.status}).`);
   return (await response.json()) as Alert[];
+}
+
+export async function getAlertRules(
+  accessToken: string,
+  organizationId: string,
+): Promise<AlertRule[]> {
+  const response = await authorizedFetch(
+    `/api/organizations/${organizationId}/alert-rules`,
+    accessToken,
+  );
+  throwIfUnauthorized(response);
+  if (!response.ok)
+    throw new Error(`Alert rules request failed (${response.status}).`);
+  return (await response.json()) as AlertRule[];
+}
+
+export async function updateAlertRule(
+  accessToken: string,
+  organizationId: string,
+  ruleId: string,
+  update: AlertRuleUpdate,
+): Promise<AlertRule> {
+  const response = await authorizedFetch(
+    `/api/organizations/${organizationId}/alert-rules/${ruleId}`,
+    accessToken,
+    {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(update),
+    },
+  );
+  throwIfUnauthorized(response);
+  if (!response.ok)
+    throw new Error(`Alert rule update failed (${response.status}).`);
+  return (await response.json()) as AlertRule;
 }
 
 export async function transitionAlert(
@@ -338,7 +447,8 @@ export async function transitionAlert(
     { method: "POST" },
   );
   throwIfUnauthorized(response);
-  if (!response.ok) throw new Error(`Alert action failed (${response.status}).`);
+  if (!response.ok)
+    throw new Error(`Alert action failed (${response.status}).`);
   return (await response.json()) as Alert;
 }
 

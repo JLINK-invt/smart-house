@@ -204,6 +204,31 @@ paths:
           description: Threshold alert rule created.
           content:
             application/json:
+                schema:
+                  $ref: "#/components/schemas/AlertRule"
+  /organizations/{organizationId}/alert-rules/{ruleId}:
+    patch:
+      operationId: updateOrganizationAlertRule
+      summary: Calibrate or enable an alert rule for an organization device
+      parameters:
+        - $ref: "#/components/parameters/OrganizationId"
+        - name: ruleId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAlertRule"
+      responses:
+        "200":
+          description: Alert rule updated.
+          content:
+            application/json:
               schema:
                 $ref: "#/components/schemas/AlertRule"
   /organizations/{organizationId}/alerts:
@@ -294,6 +319,36 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/InboxNotification" }
+  /organizations/{organizationId}/notifications/preferences:
+    get:
+      operationId: listOrganizationNotificationPreferences
+      summary: List the authenticated member's explicit alert notification preferences
+      parameters:
+        - $ref: "#/components/parameters/OrganizationId"
+      responses:
+        "200":
+          description: Explicit preferences; omitted combinations use channel defaults.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/NotificationPreference" }
+    patch:
+      operationId: updateOrganizationNotificationPreference
+      summary: Set an authenticated member's alert notification preference
+      parameters:
+        - $ref: "#/components/parameters/OrganizationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateNotificationPreference" }
+      responses:
+        "200":
+          description: Notification preference updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationPreference" }
 components:
   parameters:
     OrganizationId:
@@ -336,6 +391,23 @@ components:
         timestamp:
           type: string
           format: date-time
+    NotificationPreference:
+      type: object
+      required: [channel, event, severity, enabled]
+      properties:
+        channel: { type: string, enum: [in_app, email] }
+        event: { type: string, enum: [open, acknowledged, resolved, silenced] }
+        severity: { type: string, enum: [low, medium, high, critical] }
+        enabled: { type: boolean }
+    UpdateNotificationPreference:
+      type: object
+      additionalProperties: false
+      required: [channel, event, severity, enabled]
+      properties:
+        channel: { type: string, enum: [in_app, email] }
+        event: { type: string, enum: [open, acknowledged, resolved, silenced] }
+        severity: { type: string, enum: [low, medium, high, critical] }
+        enabled: { type: boolean }
     ApiError:
       type: object
       required: [statusCode, message, path, timestamp]
@@ -514,6 +586,36 @@ components:
           type: string
           enum: [low, medium, high, critical]
           default: medium
+    UpdateAlertRule:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        enabled:
+          type: boolean
+        operator:
+          type: string
+          enum: [gt, gte, lt, lte]
+        threshold:
+          type: number
+        durationSeconds:
+          type: integer
+          minimum: 0
+          maximum: 86400
+        hysteresis:
+          type: number
+          minimum: 0
+        cooldownSeconds:
+          type: integer
+          minimum: 0
+          maximum: 86400
+        severity:
+          type: string
+          enum: [low, medium, high, critical]
     AlertRule:
       type: object
       required: [id, name, type, deviceId, metric, operator, threshold, durationSeconds, hysteresis, cooldownSeconds, severity, enabled, createdAt]

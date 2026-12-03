@@ -1,6 +1,7 @@
 # Simulador MQTT
 
-Simulador local y autocontenido para dos dispositivos del tenant `demo`:
+Simulador local y autocontenido para una flota de 2 a 49 dispositivos del tenant `demo`.
+Por defecto inicia dos dispositivos:
 
 - `temp-001` publica temperatura cada 30 segundos.
 - `relay-001` recibe comandos `relay.set`, publica su estado y responde con un ACK.
@@ -52,6 +53,8 @@ Consulta `.env.example`. Los valores principales son:
 | `TENANT_ID` | `demo` | Tenant simulado |
 | `TEMPERATURE_DEVICE_ID` | `temp-001` | Sensor de temperatura |
 | `RELAY_DEVICE_ID` | `relay-001` | Relay controlable |
+| `SIMULATED_FLEET_SIZE` | `2` | Identidades mTLS que se inician; alterna sensores y relays |
+| `MQTT_DEVICE_CERT_DIRECTORY` | `../infra/local/certs` | Directorio de certificados de la flota |
 | `PUBLISH_INTERVAL_MS` | `30000` | Intervalo de temperatura |
 | `COMMAND_PROCESSING_DELAY_MS` | `100` | Latencia artificial del relay |
 | `PUBLISH_ONCE` | `false` | Publica una lectura y termina |
@@ -60,6 +63,27 @@ Consulta `.env.example`. Los valores principales son:
 | `SIMULATION_SEED` | `smart-house` | Semilla reproducible para decisiones del perfil |
 
 El proceso carga automáticamente `simulador/.env` cuando se ejecuta desde esta carpeta. No guardes credenciales reales en ese archivo.
+
+## Prepiloto simulado
+
+El prepiloto inicia 20 identidades MQTT únicas, diez sensores y diez relays. Antes de iniciarlo, genera los certificados correspondientes y arranca el entorno local:
+
+```bash
+SIMULATED_FLEET_SIZE=20 pnpm mqtt:certs
+pnpm infra:up
+pnpm db:migrate
+pnpm dev
+```
+
+En otra terminal:
+
+```bash
+pnpm simulator:pilot
+```
+
+Cada relay publica su estado al conectarse y como heartbeat en `PUBLISH_INTERVAL_MS`; cada sensor publica temperatura en el mismo intervalo. La flota usa certificados, client IDs y tópicos distintos por dispositivo. Este rehearsal no sustituye el piloto real: no aprovisiona hardware físico, staging ni usuarios de piloto.
+
+El límite de 49 conserva una conexión para el worker dentro de las 50 conexiones máximas del broker local. Validar el baseline de 100 dispositivos requiere elevar esa capacidad o usar un broker equivalente a staging.
 
 ## Topicos
 
