@@ -124,6 +124,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/organizations/{organizationId}/alert-rules/{ruleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Calibrate or enable an alert rule for an organization device */
+        patch: operations["updateOrganizationAlertRule"];
+        trace?: never;
+    };
     "/organizations/{organizationId}/alerts": {
         parameters: {
             query?: never;
@@ -192,6 +209,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/organizations/{organizationId}/notifications/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the authenticated member's explicit alert notification preferences */
+        get: operations["listOrganizationNotificationPreferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set an authenticated member's alert notification preference */
+        patch: operations["updateOrganizationNotificationPreference"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -220,6 +255,24 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             timestamp?: string;
+        };
+        NotificationPreference: {
+            /** @enum {string} */
+            channel: "in_app" | "email";
+            /** @enum {string} */
+            event: "open" | "acknowledged" | "resolved" | "silenced";
+            /** @enum {string} */
+            severity: "low" | "medium" | "high" | "critical";
+            enabled: boolean;
+        };
+        UpdateNotificationPreference: {
+            /** @enum {string} */
+            channel: "in_app" | "email";
+            /** @enum {string} */
+            event: "open" | "acknowledged" | "resolved" | "silenced";
+            /** @enum {string} */
+            severity: "low" | "medium" | "high" | "critical";
+            enabled: boolean;
         };
         ApiError: {
             statusCode: number;
@@ -305,6 +358,18 @@ export interface components {
              * @enum {string}
              */
             severity: "low" | "medium" | "high" | "critical";
+        };
+        UpdateAlertRule: {
+            name?: string;
+            enabled?: boolean;
+            /** @enum {string} */
+            operator?: "gt" | "gte" | "lt" | "lte";
+            threshold?: number;
+            durationSeconds?: number;
+            hysteresis?: number;
+            cooldownSeconds?: number;
+            /** @enum {string} */
+            severity?: "low" | "medium" | "high" | "critical";
         };
         AlertRule: {
             /** Format: uuid */
@@ -558,6 +623,33 @@ export interface operations {
             };
         };
     };
+    updateOrganizationAlertRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["OrganizationId"];
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAlertRule"];
+            };
+        };
+        responses: {
+            /** @description Alert rule updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRule"];
+                };
+            };
+        };
+    };
     listOrganizationAlerts: {
         parameters: {
             query?: {
@@ -653,6 +745,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InboxNotification"];
+                };
+            };
+        };
+    };
+    listOrganizationNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Explicit preferences; omitted combinations use channel defaults. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreference"][];
+                };
+            };
+        };
+    };
+    updateOrganizationNotificationPreference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateNotificationPreference"];
+            };
+        };
+        responses: {
+            /** @description Notification preference updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreference"];
                 };
             };
         };

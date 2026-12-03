@@ -158,4 +158,77 @@ describe('AlertsService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(query).not.toHaveBeenCalled();
   });
+
+  it('updates threshold settings and records before-and-after audit data', async () => {
+    requireMembership.mockResolvedValue({ role: 'admin' });
+    query.mockResolvedValueOnce({
+      rows: [{ id: 'rule-1', type: 'threshold', threshold: 31 }],
+    });
+
+    await expect(
+      service.updateRule(identity, 'organization-1', 'rule-1', {
+        threshold: 31,
+        durationSeconds: 120,
+        enabled: false,
+      }),
+    ).resolves.toMatchObject({ id: 'rule-1', threshold: 31 });
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("'alert_rule.update'"),
+      expect.arrayContaining([
+        'organization-1',
+        'rule-1',
+        31,
+        120,
+        false,
+        identity.subject,
+      ]),
+    );
+  });
+
+  it('rejects threshold settings for an offline rule', async () => {
+    requireMembership.mockResolvedValue({ role: 'owner' });
+    query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({
+      rows: [{ type: 'device_offline' }],
+    });
+
+    await expect(
+      service.updateRule(identity, 'organization-1', 'rule-1', {
+        threshold: 31,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('stores a member notification preference with an audit event', async () => {
+    requireMembership.mockResolvedValue({ role: 'viewer' });
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          channel: 'email',
+          event: 'resolved',
+          severity: 'medium',
+          enabled: true,
+        },
+      ],
+    });
+
+    await expect(
+      service.updateNotificationPreference(identity, 'organization-1', {
+        channel: 'email',
+        event: 'resolved',
+        severity: 'medium',
+        enabled: true,
+      }),
+    ).resolves.toMatchObject({ channel: 'email', enabled: true });
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("'notification_preference.update'"),
+      expect.arrayContaining([
+        'organization-1',
+        identity.subject,
+        'email',
+        'resolved',
+        'medium',
+        true,
+      ]),
+    );
+  });
 });

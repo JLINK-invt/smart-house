@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -14,6 +15,8 @@ import {
   createAlertRuleSchema,
   listAlertsQuerySchema,
   listNotificationsQuerySchema,
+  updateNotificationPreferenceSchema,
+  updateAlertRuleSchema,
 } from '@smart-house/contracts';
 import {
   BearerAuthGuard,
@@ -45,6 +48,25 @@ export class AlertsController {
     @Param('organizationId') organizationId: string,
   ) {
     return this.alerts.listRules(request.identity, organizationId);
+  }
+
+  @Patch('alert-rules/:ruleId')
+  updateRule(
+    @Req() request: AuthenticatedRequest,
+    @Param('organizationId') organizationId: string,
+    @Param('ruleId') ruleId: string,
+    @Body() body: unknown,
+  ) {
+    const input = updateAlertRuleSchema.safeParse(body);
+    if (!input.success) {
+      throw new BadRequestException('Alert rule update is invalid.');
+    }
+    return this.alerts.updateRule(
+      request.identity,
+      organizationId,
+      ruleId,
+      input.data,
+    );
   }
 
   @Get('alerts')
@@ -107,6 +129,34 @@ export class AlertsController {
       request.identity,
       organizationId,
       notificationId,
+    );
+  }
+
+  @Get('notifications/preferences')
+  listNotificationPreferences(
+    @Req() request: AuthenticatedRequest,
+    @Param('organizationId') organizationId: string,
+  ) {
+    return this.alerts.listNotificationPreferences(
+      request.identity,
+      organizationId,
+    );
+  }
+
+  @Patch('notifications/preferences')
+  updateNotificationPreference(
+    @Req() request: AuthenticatedRequest,
+    @Param('organizationId') organizationId: string,
+    @Body() body: unknown,
+  ) {
+    const input = updateNotificationPreferenceSchema.safeParse(body);
+    if (!input.success) {
+      throw new BadRequestException('Notification preference is invalid.');
+    }
+    return this.alerts.updateNotificationPreference(
+      request.identity,
+      organizationId,
+      input.data,
     );
   }
 }

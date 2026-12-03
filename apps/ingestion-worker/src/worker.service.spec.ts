@@ -1432,6 +1432,57 @@ describe('WorkerService', () => {
     );
   });
 
+  it('filters inbox and email recipients by their event and severity preferences', async () => {
+    const release = jest.fn();
+    const query = jest.fn((statement: string) => {
+      if (statement === 'BEGIN' || statement === 'COMMIT') return { rows: [] };
+      if (statement.includes('INSERT INTO in_app_notifications'))
+        return { rows: [] };
+      if (statement.includes('SELECT u.id, u.email')) return { rows: [] };
+      throw new Error(`Unexpected query: ${statement}`);
+    });
+    const service = new WorkerService();
+    (service as unknown as { database: { connect: jest.Mock } }).database = {
+      connect: jest.fn().mockResolvedValue({ query, release }),
+    };
+
+    await (
+      service as unknown as {
+        deliverNotification: (job: {
+          id: string;
+          organizationId: string;
+          payload: {
+            alertId: string;
+            event: string;
+            severity: string;
+            message: string;
+            deviceId: string;
+          };
+        }) => Promise<void>;
+      }
+    ).deliverNotification({
+      id: 'job-1',
+      organizationId: 'organization-1',
+      payload: {
+        alertId: 'alert-1',
+        event: 'resolved',
+        severity: 'medium',
+        message: 'Temperature recovered',
+        deviceId: 'device-1',
+      },
+    });
+
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("p.channel = 'in_app' AND p.event = $6::text"),
+      expect.arrayContaining(['resolved', 'medium']),
+    );
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("p.channel = 'email' AND p.event = $2::text"),
+      ['organization-1', 'resolved', 'medium'],
+    );
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   it('deletes only the claimed tenant operational data and retains its audit trail', async () => {
     const release = jest.fn();
     const query = jest.fn((statement: string, _parameters?: unknown[]) => {

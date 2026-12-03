@@ -18,6 +18,7 @@ const MAX_REMEMBERED_COMMANDS = 1_000;
 
 export class RelayDevice {
   private enabled = false;
+  private timer?: NodeJS.Timeout;
   private readonly processedCommands = new Map<string, CommandAck>();
   private readonly inFlightCommands = new Map<string, Promise<void>>();
 
@@ -36,6 +37,26 @@ export class RelayDevice {
 
   get state(): 'on' | 'off' {
     return this.enabled ? 'on' : 'off';
+  }
+
+  async start(): Promise<void> {
+    if (this.timer) return;
+
+    await this.publishState();
+    this.timer = setInterval(() => {
+      void this.publishState().catch((error: unknown) => {
+        log('error', 'relay.publish_failed', {
+          deviceId: this.config.RELAY_DEVICE_ID,
+          message: error instanceof Error ? error.message : 'Unknown error',
+        });
+      });
+    }, this.config.PUBLISH_INTERVAL_MS);
+  }
+
+  stop(): void {
+    if (!this.timer) return;
+    clearInterval(this.timer);
+    this.timer = undefined;
   }
 
   async handleCommand(topic: string, payload: Buffer): Promise<void> {

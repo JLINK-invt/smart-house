@@ -1451,7 +1451,12 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
            (organization_id, recipient_id, alert_id, event_key, title, body, severity, data)
           SELECT $1::uuid, m.user_id, $2::uuid, $3::text, 'Alert ' || $4::text, $5::text, $4::text,
                  jsonb_build_object('alertId', $2::uuid, 'event', $6::text, 'deviceId', $7::uuid)
-         FROM memberships m WHERE m.organization_id = $1::uuid AND m.status = 'active'
+          FROM memberships m
+          LEFT JOIN notification_preferences p
+            ON p.organization_id = m.organization_id AND p.user_id = m.user_id
+           AND p.channel = 'in_app' AND p.event = $6::text AND p.severity = $4::text
+          WHERE m.organization_id = $1::uuid AND m.status = 'active'
+            AND COALESCE(p.enabled, true)
          ON CONFLICT (recipient_id, event_key) DO NOTHING
          RETURNING id, recipient_id AS "recipientId"`,
         [
@@ -1482,18 +1487,26 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
       }
       const result = await client.query<{ id: string; email: string }>(
         `SELECT u.id, u.email FROM memberships m JOIN users u ON u.id = m.user_id
-         WHERE m.organization_id = $1 AND m.status = 'active'`,
-        [job.organizationId],
+         LEFT JOIN notification_preferences p
+           ON p.organization_id = m.organization_id AND p.user_id = m.user_id
+          AND p.channel = 'email' AND p.event = $2::text AND p.severity = $3::text
+         WHERE m.organization_id = $1 AND m.status = 'active'
+           AND COALESCE(p.enabled, $3::text IN ('high', 'critical'))`,
+        [job.organizationId, job.payload.event, job.payload.severity],
       );
       recipients = result.rows;
-      if (['high', 'critical'].includes(job.payload.severity)) {
+      if (recipients.length) {
         await client.query(
           `INSERT INTO notification_deliveries (job_id, recipient_id, channel, message_id)
             SELECT $1::uuid, u.id, 'email', 'alert-' || ($1::uuid)::text || '-' || u.id::text || '@smart-house.local'
             FROM memberships m JOIN users u ON u.id = m.user_id
+            LEFT JOIN notification_preferences p
+              ON p.organization_id = m.organization_id AND p.user_id = m.user_id
+             AND p.channel = 'email' AND p.event = $3::text AND p.severity = $4::text
             WHERE m.organization_id = $2::uuid AND m.status = 'active'
-           ON CONFLICT (job_id, recipient_id, channel) DO NOTHING`,
-          [job.id, job.organizationId],
+              AND COALESCE(p.enabled, $4::text IN ('high', 'critical'))
+            ON CONFLICT (job_id, recipient_id, channel) DO NOTHING`,
+          [job.id, job.organizationId, job.payload.event, job.payload.severity],
         );
       }
       await client.query('COMMIT');
@@ -1503,7 +1516,6 @@ export class WorkerService implements OnModuleInit, OnModuleDestroy {
     } finally {
       client.release();
     }
-    if (!['high', 'critical'].includes(job.payload.severity)) return;
     for (const recipient of recipients)
       await this.sendAlertEmail(job, recipient);
   }
